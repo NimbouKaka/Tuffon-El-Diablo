@@ -1,0 +1,823 @@
+<!DOCTYPE html>
+<html lang="pt-BR">
+<head>
+<meta charset="UTF-8">
+<meta name="viewport" content="width=device-width, initial-scale=1.0">
+<!--
+  CSP: próximo passo natural de hardening depois de contextIsolation+sandbox
+  (já habilitados em main.js). O app roda inteiramente offline via protocolo
+  app://, então bloqueamos qualquer script/conexão/embed que não seja
+  'self'. style-src precisa de 'unsafe-inline' porque vários elementos usam
+  atributo style="..." diretamente no HTML (ex.: overlays de modal); isso não
+  enfraquece a proteção contra o risco real (injeção de <script>/remoto),
+  que já fica bloqueada por script-src 'self' sem 'unsafe-inline'.
+-->
+<meta http-equiv="Content-Security-Policy" content="default-src 'self'; script-src 'self'; style-src 'self' 'unsafe-inline'; img-src 'self' data:; connect-src 'self'; object-src 'none'; base-uri 'none'; form-action 'none';">
+<title>Ficha de Personagem — D&amp;D 5e</title>
+<link rel="stylesheet" href="style.css">
+</head>
+<body>
+
+<div class="app-shell">
+
+  <!-- ===================== BARRA LATERAL FIXA ===================== -->
+  <aside class="rail" aria-label="Navegação principal">
+    <div class="rail-brand">
+      <h1 class="rail-title">Ficha D&amp;D</h1>
+      <p class="rail-sub">Tuffon El Diablo</p>
+    </div>
+
+    <button type="button" class="rail-btn rail-home-btn" data-domain-target="home" aria-current="page" aria-label="Principal" title="Principal">
+      <span class="rail-icon" aria-hidden="true">🏠</span>
+      <span class="rail-label">Principal</span>
+    </button>
+
+    <nav class="rail-nav" id="railNav" aria-label="Domínios da ficha"></nav>
+
+    <div class="rail-footer">
+      <span id="saveIndicator" class="save-indicator">Alterações não salvas</span>
+      <button id="saveDataBtn" type="button" class="save-btn">Salvar Ficha</button>
+      <button id="darkModeToggle" type="button" class="rail-theme-btn">🌙 Modo Escuro</button>
+    </div>
+  </aside>
+
+  <!-- ===================== CONTEÚDO PRINCIPAL ===================== -->
+  <main class="main-content" id="sheet">
+
+    <!-- ===================== DOMÍNIO: PRINCIPAL ===================== -->
+    <section class="domain is-active" data-domain="home">
+      <div class="domain-header home-header">
+        <h2 class="domain-title" tabindex="-1">Principal</h2>
+        <p class="home-subtitle">Visão geral do personagem e acesso rápido às seções da ficha.</p>
+      </div>
+
+      <div class="home-top-grid">
+        <div class="card home-character-card">
+          <div class="character-portrait">
+            <div class="portrait-frame" id="portraitFrame">
+              <img id="charImagePreview" class="portrait-img" alt="Retrato do personagem" style="display:none;">
+              <span id="portraitPlaceholder" class="portrait-placeholder">Sem imagem</span>
+            </div>
+            <div class="portrait-controls">
+              <input type="text" id="charDisplayName" class="portrait-name-input" value="" placeholder="Nome do personagem" aria-label="Nome do personagem">
+              <div class="portrait-buttons">
+                <label for="charImageUpload" class="ghost-btn portrait-upload-label">Carregar Imagem</label>
+                <input type="file" id="charImageUpload" accept="image/*" style="display:none">
+                <button type="button" id="charImageClearBtn" class="reset-btn">Remover Imagem</button>
+              </div>
+              <input type="hidden" id="charImageData" value="">
+            </div>
+          </div>
+
+          <div class="home-badges-row">
+            <div class="multiclass-badge">
+              <input type="text" id="multiclass" value="" placeholder="Classe(s) e Nível" aria-label="Multiclasse" readonly>
+            </div>
+            <label class="condition-chip inspiration-chip" for="heroicInspiration" title="Inspiração Heroica (regras 2024): gaste-a para rerolar um d20 antes de saber o resultado.">
+              <input type="checkbox" id="heroicInspiration">
+              <span>✦ Inspiração Heroica</span>
+            </label>
+          </div>
+
+          <div class="character-switcher">
+            <label for="characterSelect" class="character-switcher-label">Personagem</label>
+            <select id="characterSelect" title="Trocar de ficha"></select>
+            <button id="newCharacterBtn" type="button" class="reset-btn">+ Novo Personagem</button>
+            <button id="renameCharacterBtn" type="button" class="reset-btn">Renomear</button>
+            <button id="deleteCharacterBtn" type="button" class="reset-btn">Excluir</button>
+          </div>
+        </div>
+
+        <div class="card home-summary-card">
+          <h2>Resumo Rápido</h2>
+          <div class="summary-stats-grid">
+            <div class="summary-stat">
+              <span class="summary-label">PV Atual / Máx</span>
+              <span class="summary-value" data-summary-field="hp">8 / 8</span>
+            </div>
+            <div class="summary-stat">
+              <span class="summary-label">CA</span>
+              <span class="summary-value" data-summary-field="ac">10</span>
+            </div>
+            <div class="summary-stat">
+              <span class="summary-label">Iniciativa</span>
+              <span class="summary-value" data-summary-field="init">+0</span>
+            </div>
+            <div class="summary-stat">
+              <span class="summary-label">Velocidade Efetiva</span>
+              <span class="summary-value" data-summary-field="speedEffective">9 m</span>
+            </div>
+            <div class="summary-stat">
+              <span class="summary-label">Proficiência</span>
+              <span class="summary-value" data-summary-field="prof">+2</span>
+            </div>
+          </div>
+        </div>
+      </div>
+
+      <div class="card home-nav-card">
+        <h2>Seções da Ficha</h2>
+        <div class="home-domain-grid" id="homeDomainGrid"></div>
+      </div>
+
+      <div class="card home-file-card">
+        <h2>Arquivo &amp; Backup</h2>
+        <div class="save-status">
+          <button id="exportDataBtn" type="button" class="ghost-btn">Exportar JSON</button>
+          <button id="importDataBtn" type="button" class="ghost-btn">Importar JSON</button>
+          <input type="file" id="importFileInput" accept="application/json" style="display:none">
+          <button id="exportPdfBtn" type="button" class="ghost-btn">Exportar PDF</button>
+          <button id="chooseBackupFolderBtn" type="button" class="ghost-btn" title="Escolhe uma pasta (ex.: sincronizada com Dropbox/Drive) onde cada ficha salva também será copiada">Pasta de backup…</button>
+          <span id="backupFolderStatus" class="backup-folder-status"></span>
+          <button id="resetDataBtn" type="button" class="reset-btn danger-link">Limpar dados salvos</button>
+          <label class="autosave-toggle">
+            <input type="checkbox" id="autoSaveToggle">
+            Salvar automaticamente
+          </label>
+        </div>
+      </div>
+    </section>
+
+    <!-- ===================== DOMÍNIO: IDENTIDADE ===================== -->
+    <section class="domain" data-domain="identidade" hidden>
+      <div class="domain-header">
+        <button type="button" class="ghost-btn back-home-btn" data-domain-target="home">← Principal</button>
+        <h2 class="domain-title" tabindex="-1">Identidade</h2>
+      </div>
+      <div class="card identity">
+        <div class="field">
+          <label for="name">Nome</label>
+          <input type="text" id="name" value="">
+        </div>
+        <div class="field">
+          <label for="species">Espécie</label>
+          <input type="text" id="species" value="">
+        </div>
+        <div class="field">
+          <label for="background">Antecedente</label>
+          <input type="text" id="background" value="">
+        </div>
+        <div class="field">
+          <label for="class">Classe</label>
+          <input type="text" id="class" value="">
+        </div>
+        <div class="field">
+          <label for="subclass">Subclasse</label>
+          <input type="text" id="subclass" value="">
+        </div>
+        <div class="field small">
+          <label for="level">Nível Total <span class="auto-badge">auto</span></label>
+          <input type="number" id="level" value="1" min="1" max="20" readonly>
+        </div>
+      </div>
+    </section>
+
+    <!-- ===================== DOMÍNIO: CLASSES & MULTICLASSE ===================== -->
+    <section class="domain" data-domain="classes" hidden>
+      <div class="domain-header">
+        <button type="button" class="ghost-btn back-home-btn" data-domain-target="home">← Principal</button>
+        <h2 class="domain-title" tabindex="-1">Classes &amp; Multiclasse</h2>
+      </div>
+      <div class="card classes-card">
+        <h2>Classes &amp; Multiclasse</h2>
+        <div class="table-scroll">
+          <table id="classesTable">
+            <thead>
+              <tr><th>Classe</th><th>Subclasse</th><th>Nível</th><th>Dado de Vida</th><th></th></tr>
+            </thead>
+            <tbody>
+              <tr>
+                <td><input type="text" value="" placeholder="Classe"></td>
+                <td><input type="text" value="" placeholder="Subclasse"></td>
+                <td><input type="number" class="class-level" min="1" max="20" value="1"></td>
+                <td>
+                  <select class="class-hitdie">
+                    <option value="6">d6</option>
+                    <option value="8" selected>d8</option>
+                    <option value="10">d10</option>
+                    <option value="12">d12</option>
+                  </select>
+                </td>
+                <td><button type="button" class="removeRow">✕</button></td>
+              </tr>
+            </tbody>
+          </table>
+        </div>
+        <button id="addClassRow" type="button" class="ghost-btn">+ adicionar classe</button>
+        <p class="capacity-note">Nível Total (usado no Bônus de Proficiência) = soma dos níveis de todas as classes.</p>
+        <p id="levelOverflowWarning" class="level-overflow-warning" style="display:none;"></p>
+      </div>
+    </section>
+
+    <!-- ===================== DOMÍNIO: ATRIBUTOS ===================== -->
+    <section class="domain" data-domain="atributos" hidden>
+      <div class="domain-header">
+        <button type="button" class="ghost-btn back-home-btn" data-domain-target="home">← Principal</button>
+        <h2 class="domain-title" tabindex="-1">Atributos</h2>
+      </div>
+      <div class="card stats-grid">
+        <h2>Atributos</h2>
+        <div class="abilities-columns">
+          <div class="ability-row" data-ability>
+            <span class="ability-name">FOR</span>
+            <input type="number" class="score" min="1" max="30" value="10">
+            <span class="mod" data-mod>+0</span>
+          </div>
+          <div class="ability-row" data-ability>
+            <span class="ability-name">DES</span>
+            <input type="number" class="score" min="1" max="30" value="10">
+            <span class="mod" data-mod>+0</span>
+          </div>
+          <div class="ability-row" data-ability>
+            <span class="ability-name">CON</span>
+            <input type="number" class="score" min="1" max="30" value="10">
+            <span class="mod" data-mod>+0</span>
+          </div>
+          <div class="ability-row" data-ability>
+            <span class="ability-name">INT</span>
+            <input type="number" class="score" min="1" max="30" value="10">
+            <span class="mod" data-mod>+0</span>
+          </div>
+          <div class="ability-row" data-ability>
+            <span class="ability-name">SAB</span>
+            <input type="number" class="score" min="1" max="30" value="10">
+            <span class="mod" data-mod>+0</span>
+          </div>
+          <div class="ability-row" data-ability>
+            <span class="ability-name">CAR</span>
+            <input type="number" class="score" min="1" max="30" value="10">
+            <span class="mod" data-mod>+0</span>
+          </div>
+        </div>
+      </div>
+    </section>
+
+    <!-- ===================== DOMÍNIO: COMBATE ===================== -->
+    <section class="domain" data-domain="combate" hidden>
+      <div class="domain-header">
+        <button type="button" class="ghost-btn back-home-btn" data-domain-target="home">← Principal</button>
+        <h2 class="domain-title" tabindex="-1">Combate</h2>
+      </div>
+      <div class="card combat">
+        <h2>Combate</h2>
+        <div class="combat-layout">
+          <div class="combat-col">
+            <div class="combat-grid">
+              <div class="field small">
+                <label for="ac">CA <span class="auto-badge" id="acAutoBadge">auto</span></label>
+                <input type="number" id="ac" value="10" readonly>
+                <label class="hp-max-manual-toggle" title="Marque para digitar a CA final manualmente — útil para armaduras naturais/especiais não cobertas pelo formulário acima (ex.: Casco de Tortle, Couraça Natural de tiefling/dragonborn variante, etc.).">
+                  <input type="checkbox" id="acManual"> CA manual
+                </label>
+              </div>
+              <div class="field small"><label for="init">Iniciativa <span class="auto-badge">auto</span></label><input type="number" id="init" value="0" readonly></div>
+              <div class="field small"><label for="speed">Velocidade</label><input type="number" id="speed" min="0" max="60" value="9"></div>
+              <div class="field small"><label for="speedEffective">Velocidade Efetiva <span class="auto-badge">auto</span></label><input type="number" id="speedEffective" value="9" readonly title="Velocidade já descontando a penalidade de Exaustão (regras 2024: -1,5m por nível)."></div>
+              <div class="field small"><label for="pp">Percepção Passiva <span class="auto-badge">auto</span></label><input type="number" id="pp" value="10" readonly></div>
+              <div class="field small"><label for="prof">Bônus Proficiência <span class="auto-badge">auto</span></label><input type="number" id="prof" value="2" readonly></div>
+              <div class="field small"><label for="size">Tamanho</label><input type="text" id="size" value="Médio"></div>
+            </div>
+
+            <div class="hp-row">
+              <div class="field small">
+                <label for="hpCurrent">PV Atual</label>
+                <input type="number" id="hpCurrent" min="0" value="8">
+                <span id="concentrationBadge" class="concentration-badge" style="display:none;"></span>
+              </div>
+              <div class="field small">
+                <label for="hpMax">PV Máximo <span class="auto-badge" id="hpMaxAutoBadge">auto</span></label>
+                <input type="number" id="hpMax" min="1" value="8" readonly>
+                <label class="hp-max-manual-toggle" title="Marque se preferir digitar o PV máximo manualmente (ex.: você rolou o dado de vida em vez de usar a média).">
+                  <input type="checkbox" id="hpMaxManual"> PV rolado (manual)
+                </label>
+              </div>
+              <div class="field small"><label for="hpTemp">PV Temp.</label><input type="number" id="hpTemp" min="0" value="0"></div>
+              <div class="field small">
+                <label for="hdMax">Dados de Vida (total) <span class="auto-badge" id="hdMaxAutoBadge">auto</span></label>
+                <input type="text" id="hdMax" value="" readonly title="Somado automaticamente a partir da tabela Classes &amp; Multiclasse (1 dado por nível de personagem).">
+              </div>
+              <div class="field small">
+                <label for="hdSpent">Dados de Vida Gastos</label>
+                <input type="number" id="hdSpent" min="0" value="0" title="Quantos Dados de Vida você já gastou (ex.: para curar em Descanso Curto). O Descanso Longo recupera metade do total, arredondado para cima (regras 2024).">
+              </div>
+            </div>
+          </div>
+
+          <div class="combat-col">
+            <div class="calc-block calc-block-top">
+              <h3 class="calc-title">Cálculo de CA</h3>
+              <div class="combat-grid">
+                <div class="field small">
+                  <label for="armorType">Tipo</label>
+                  <select id="armorType">
+                    <option value="none" selected>Sem armadura</option>
+                    <option value="light">Armadura leve</option>
+                    <option value="medium">Armadura média</option>
+                    <option value="heavy">Armadura pesada</option>
+                    <option value="unarmored-defense">Defesa sem Armadura</option>
+                  </select>
+                </div>
+                <div class="field small" id="armorSpecificField" style="display:none;">
+                  <label for="armorSpecific">Armadura Específica</label>
+                  <select id="armorSpecific"></select>
+                </div>
+                <div class="field small" id="armorBaseField">
+                  <label for="armorBase">CA Base <span class="auto-badge" id="armorBaseAutoBadge" style="display:none;">auto</span></label>
+                  <input type="number" id="armorBase" min="0" max="30" value="10">
+                </div>
+                <div class="field small" id="udAbilityField">
+                  <label for="udAbility">Atributo Extra</label>
+                  <select id="udAbility">
+                    <option value="2">Constituição</option>
+                    <option value="4">Sabedoria</option>
+                  </select>
+                </div>
+                <div class="field small">
+                  <label for="shield">Escudo</label>
+                  <select id="shield">
+                    <option value="0" selected>Não</option>
+                    <option value="2">Sim (+2)</option>
+                  </select>
+                </div>
+                <div class="field small">
+                  <label for="acExtra">Bônus Extra CA</label>
+                  <input type="number" id="acExtra" min="-10" max="10" value="0" title="Ex.: Anel de Proteção, Escudo Arcano, etc.">
+                </div>
+              </div>
+              <p class="armor-info-note" id="armorInfoNote" style="display:none;"></p>
+            </div>
+
+            <div class="calc-block">
+              <h3 class="calc-title">Cálculo de Iniciativa &amp; Percepção</h3>
+              <div class="combat-grid">
+                <div class="field small">
+                  <label for="initExtra">Bônus Extra Iniciativa</label>
+                  <input type="number" id="initExtra" min="-5" max="10" value="0" title="Ex.: talento Alerta">
+                </div>
+                <div class="field small">
+                  <label for="ppProf">Proficiência (Percepção)</label>
+                  <select id="ppProf">
+                    <option value="0" selected>Nenhuma</option>
+                    <option value="1">Proficiente</option>
+                    <option value="2">Especialização</option>
+                  </select>
+                </div>
+                <div class="field small">
+                  <label for="ppExtra">Bônus Extra Percepção</label>
+                  <input type="number" id="ppExtra" min="-5" max="10" value="0">
+                </div>
+              </div>
+            </div>
+          </div>
+        </div>
+      </div>
+    </section>
+
+    <!-- ===================== DOMÍNIO: TESTES DE RESISTÊNCIA ===================== -->
+    <section class="domain" data-domain="resistencias" hidden>
+      <div class="domain-header">
+        <button type="button" class="ghost-btn back-home-btn" data-domain-target="home">← Principal</button>
+        <h2 class="domain-title" tabindex="-1">Testes de Resistência</h2>
+      </div>
+      <div class="card saves">
+        <h2>Testes de Resistência</h2>
+        <div class="table-scroll">
+          <table class="calc-table" id="savesTable">
+            <thead><tr><th>Atributo</th><th>Proficiente</th><th>Bônus <span class="auto-badge">auto</span></th></tr></thead>
+            <tbody id="savesBody"></tbody>
+          </table>
+        </div>
+      </div>
+    </section>
+
+    <!-- ===================== DOMÍNIO: PERÍCIAS ===================== -->
+    <section class="domain" data-domain="pericias" hidden>
+      <div class="domain-header">
+        <button type="button" class="ghost-btn back-home-btn" data-domain-target="home">← Principal</button>
+        <h2 class="domain-title" tabindex="-1">Perícias</h2>
+      </div>
+      <div class="card skills-card">
+        <h2>Perícias</h2>
+        <div class="table-scroll">
+          <table class="calc-table" id="skillsTable">
+            <thead><tr><th>Perícia</th><th>Atr.</th><th>Proficiência</th><th>Bônus <span class="auto-badge">auto</span></th></tr></thead>
+            <tbody id="skillsBody"></tbody>
+          </table>
+        </div>
+      </div>
+    </section>
+
+    <!-- ===================== DOMÍNIO: CONJURAÇÃO ===================== -->
+    <section class="domain" data-domain="conjuracao" hidden>
+      <div class="domain-header">
+        <button type="button" class="ghost-btn back-home-btn" data-domain-target="home">← Principal</button>
+        <h2 class="domain-title" tabindex="-1">Conjuração</h2>
+      </div>
+      <div class="card spellcasting">
+        <h2>Conjuração</h2>
+        <div class="spellcasting-layout">
+          <div class="spellcasting-col">
+            <div class="combat-grid">
+              <div class="field small">
+                <label for="spellAbility">Habilidade</label>
+                <select id="spellAbility">
+                  <option value="0">Força</option>
+                  <option value="1">Destreza</option>
+                  <option value="2">Constituição</option>
+                  <option value="3" selected>Inteligência</option>
+                  <option value="4">Sabedoria</option>
+                  <option value="5">Carisma</option>
+                </select>
+              </div>
+              <div class="field small"><label for="spellMod">Modificador <span class="auto-badge">auto</span></label><input type="number" id="spellMod" value="0" readonly></div>
+              <div class="field small"><label for="spellDC">CD de Magia <span class="auto-badge">auto</span></label><input type="number" id="spellDC" value="10" readonly></div>
+              <div class="field small"><label for="spellAtk">Bônus de Ataque <span class="auto-badge">auto</span></label><input type="text" id="spellAtk" value="+2" readonly></div>
+            </div>
+
+            <div class="concentration-row">
+              <label class="condition-chip concentration-chip" for="concentrationActive" title="Marque quando estiver concentrando em uma magia. Ao sofrer dano, faça um teste de Constituição: CD 10 ou metade do dano (o que for maior).">
+                <input type="checkbox" id="concentrationActive">
+                <span>◈ Concentrando</span>
+              </label>
+              <div class="field small">
+                <label for="concentrationSpell">Magia</label>
+                <input type="text" id="concentrationSpell" placeholder="Nome da magia">
+              </div>
+            </div>
+            <p class="concentration-note">Ao sofrer dano enquanto concentrado: teste de Constituição, CD 10 ou metade do dano sofrido (o que for maior).</p>
+          </div>
+
+          <div class="spellcasting-col">
+            <div class="table-scroll">
+              <table class="slots-table">
+                <thead><tr><th>Círculo <span class="auto-badge">auto</span></th><th>Total <span class="auto-badge">auto</span></th><th>Gastos</th></tr></thead>
+                <tbody id="slotsBody"></tbody>
+              </table>
+            </div>
+            <p class="capacity-note">Total calculado a partir da tabela Classes &amp; Multiclasse (progressão de conjurador completo/meio/terço). Guerreiro/Ladino contam como conjuradores de terço apenas com subclasse Cavaleiro Arcano / Trapaceiro Arcano.</p>
+            <p class="pact-slots-info" id="pactSlotsInfo" style="display:none;"></p>
+          </div>
+        </div>
+      </div>
+    </section>
+
+    <!-- ===================== DOMÍNIO: ARMAS & TRUQUES ===================== -->
+    <section class="domain" data-domain="armas" hidden>
+      <div class="domain-header">
+        <button type="button" class="ghost-btn back-home-btn" data-domain-target="home">← Principal</button>
+        <h2 class="domain-title" tabindex="-1">Armas &amp; Truques</h2>
+      </div>
+      <div class="card weapons">
+        <h2>Armas &amp; Truques</h2>
+        <div class="table-scroll">
+          <table id="weaponsTable">
+            <thead>
+              <tr><th>Nome</th><th>Bônus/CD</th><th>Dano &amp; Tipo</th><th>Notas</th><th>Maestria</th><th></th></tr>
+            </thead>
+            <tbody>
+            </tbody>
+          </table>
+        </div>
+        <button id="addWeaponRow" type="button" class="ghost-btn">+ adicionar arma</button>
+      </div>
+    </section>
+
+    <!-- ===================== DOMÍNIO: RECURSOS & DESCANSOS ===================== -->
+    <section class="domain" data-domain="recursos" hidden>
+      <div class="domain-header">
+        <button type="button" class="ghost-btn back-home-btn" data-domain-target="home">← Principal</button>
+        <h2 class="domain-title" tabindex="-1">Recursos de Classe &amp; Descansos</h2>
+      </div>
+      <div class="card resources">
+        <h2>Recursos de Classe &amp; Descansos</h2>
+        <div class="rest-buttons">
+          <button id="shortRestBtn" type="button" class="ghost-btn">Descanso Curto</button>
+          <button id="longRestBtn" type="button" class="ghost-btn">Descanso Longo</button>
+        </div>
+        <div class="table-scroll">
+          <table id="resourcesTable">
+            <thead>
+              <tr><th>Recurso</th><th>Atual</th><th>Máximo</th><th>Recupera em</th><th></th></tr>
+            </thead>
+            <tbody>
+            </tbody>
+          </table>
+        </div>
+        <button id="addResourceRow" type="button" class="ghost-btn">+ adicionar recurso</button>
+      </div>
+    </section>
+
+    <!-- ===================== DOMÍNIO: INVENTÁRIO ===================== -->
+    <section class="domain" data-domain="inventario" hidden>
+      <div class="domain-header">
+        <button type="button" class="ghost-btn back-home-btn" data-domain-target="home">← Principal</button>
+        <h2 class="domain-title" tabindex="-1">Inventário</h2>
+      </div>
+      <div class="card inventory">
+        <h2>Inventário</h2>
+        <div class="table-scroll">
+          <table id="inventoryTable">
+            <thead>
+              <tr><th>Item</th><th>Categoria</th><th>Qtd.</th><th>Peso (kg)</th><th>Notas</th><th></th></tr>
+            </thead>
+            <tbody>
+            </tbody>
+          </table>
+        </div>
+        <button id="addInventoryRow" type="button" class="ghost-btn">+ adicionar item</button>
+        <p class="capacity-summary" id="capacitySummary"></p>
+        <p class="capacity-note">Capacidade estimada = FOR × 7,5 kg (aprox. de FOR × 15 lb).</p>
+      </div>
+    </section>
+
+    <!-- ===================== DOMÍNIO: DEFESAS ===================== -->
+    <section class="domain" data-domain="defesas" hidden>
+      <div class="domain-header">
+        <button type="button" class="ghost-btn back-home-btn" data-domain-target="home">← Principal</button>
+        <h2 class="domain-title" tabindex="-1">Defesas</h2>
+      </div>
+      <div class="card damage-profile">
+        <h2>Resistências, Vulnerabilidades &amp; Imunidades</h2>
+        <div class="damage-grid">
+          <div class="field">
+            <label for="resistances">Resistências</label>
+            <input type="text" id="resistances" placeholder="Ex.: Frio, Fogo">
+          </div>
+          <div class="field">
+            <label for="vulnerabilities">Vulnerabilidades</label>
+            <input type="text" id="vulnerabilities" placeholder="Ex.: Radiante">
+          </div>
+          <div class="field">
+            <label for="immunities">Imunidades</label>
+            <input type="text" id="immunities" placeholder="Ex.: Veneno (dano e condição)">
+          </div>
+        </div>
+      </div>
+    </section>
+
+    <!-- ===================== DOMÍNIO: SOBREVIVÊNCIA ===================== -->
+    <section class="domain" data-domain="sobrevivencia" hidden>
+      <div class="domain-header">
+        <button type="button" class="ghost-btn back-home-btn" data-domain-target="home">← Principal</button>
+        <h2 class="domain-title" tabindex="-1">Sobrevivência</h2>
+      </div>
+      <div class="survival-layout">
+        <div class="card exhaustion-card">
+          <h2>Exaustão</h2>
+          <div class="exhaustion-row">
+            <div class="field small exhaustion-field">
+              <label for="exhaustion">Nível de Exaustão <span class="auto-badge">2024</span></label>
+              <input type="number" id="exhaustion" min="0" max="6" value="0">
+            </div>
+            <div class="field small exhaustion-field">
+              <label for="exhaustionPenalty">Penalidade em Testes (d20) <span class="auto-badge">auto</span></label>
+              <input type="text" id="exhaustionPenalty" value="+0" readonly>
+            </div>
+          </div>
+          <p class="exhaustion-note" id="exhaustionNote"></p>
+        </div>
+
+        <div class="card survival-card">
+          <h2>Fome &amp; Sede</h2>
+          <div class="survival-row">
+            <div class="field small">
+              <label for="foodToday">Comida hoje</label>
+              <select id="foodToday">
+                <option value="2" selected>Ração completa</option>
+                <option value="1">Meia ração</option>
+                <option value="0">Nenhuma</option>
+              </select>
+            </div>
+            <div class="field small">
+              <label for="waterToday">Água hoje</label>
+              <select id="waterToday">
+                <option value="2" selected>Ração completa</option>
+                <option value="1">Menos da metade</option>
+                <option value="0">Nenhuma</option>
+              </select>
+            </div>
+            <div class="field small">
+              <label for="hungerDaysWithoutFood">Dias sem comer <span class="auto-badge">auto</span></label>
+              <input type="number" id="hungerDaysWithoutFood" value="0" min="0" step="0.5" readonly>
+            </div>
+          </div>
+          <div class="survival-actions">
+            <button id="advanceDayBtn" type="button" class="ghost-btn">Avançar Dia (aplicar Fome/Sede)</button>
+            <span id="survivalStatus" class="survival-status"></span>
+          </div>
+          <p class="survival-note">Comida (regras 5e clássicas): tolerância de 3 + mod. de Constituição dias (mínimo 1) sem comida; meia ração conta como meio dia (0.5); ração completa zera a contagem; cada dia inteiro além do limite aplica +1 nível de Exaustão (regras 2024: -2 em d20 e -1,5 m de velocidade por nível). Água (simplificação do app): beber menos da metade ou nada aplica +1 nível de Exaustão automático. Reduza a Exaustão no Descanso Longo alimentado e hidratado.</p>
+        </div>
+      </div>
+    </section>
+
+    <!-- ===================== DOMÍNIO: PROFICIÊNCIAS & ANOTAÇÕES ===================== -->
+    <section class="domain" data-domain="proficiencias" hidden>
+      <div class="domain-header">
+        <button type="button" class="ghost-btn back-home-btn" data-domain-target="home">← Principal</button>
+        <h2 class="domain-title" tabindex="-1">Proficiências &amp; Anotações</h2>
+      </div>
+      <div class="card skills">
+        <h2>Perícias &amp; Proficiências</h2>
+        <div class="field">
+          <label for="weaponProf">Armas</label>
+          <input type="text" id="weaponProf" value="" placeholder="Ex.: Espadas longas, Arcos curtos">
+        </div>
+        <div class="field">
+          <label for="feats">Talentos</label>
+          <input type="text" id="feats" value="" placeholder="Ex.: Alerta, Iniciado em Magia">
+        </div>
+        <div class="field wide">
+          <label for="notes">Anotações</label>
+          <textarea id="notes" rows="8" placeholder="Equipamento, inspiração heroica, idiomas, etc."></textarea>
+        </div>
+      </div>
+    </section>
+
+    <!-- ===================== DOMÍNIO: COMPÊNDIO DE CLASSES E MAGIAS ===================== -->
+    <section class="domain reference" data-domain="compendio" hidden>
+      <div class="domain-header">
+        <button type="button" class="ghost-btn back-home-btn" data-domain-target="home">← Principal</button>
+        <h2 class="domain-title ref-title" tabindex="-1">Compêndio de Classes e Magias</h2>
+      </div>
+      <p class="ref-sub">Descrições consultáveis — não editáveis. Adicione suas próprias entradas (magias, características de classe, talentos etc.) no painel ao lado ou acima.</p>
+
+      <div class="compendium-layout">
+        <div class="compendium-sidebar">
+          <div class="card compendium-nav-card">
+            <h3 class="calc-title">Seções</h3>
+            <nav class="ref-nav" id="refNav"></nav>
+            <button type="button" id="restoreDefaultRefGroupsBtn" class="ghost-btn">Restaurar seções padrão</button>
+          </div>
+        </div>
+
+        <div class="compendium-main">
+          <div class="ref-search-wrap">
+            <input type="search" id="refSearch" class="ref-search" placeholder="Buscar por nome ou tag (ex.: truque, concentração, agarrado)...">
+            <span class="ref-search-count" id="refSearchCount"></span>
+          </div>
+
+          <details class="card ref-add-details">
+            <summary class="ref-add-summary">Adicionar à Referência</summary>
+            <div class="ref-add-form">
+              <p class="ref-sub">Inclua novas magias, truques, condições ou qualquer outra entrada de consulta. Fica salvo junto com a ficha.</p>
+              <div class="ref-add-grid">
+                <div class="field small">
+                  <label for="refGroupSelect">Categoria</label>
+                  <select id="refGroupSelect"></select>
+                </div>
+                <div class="field small" id="refNewGroupField" style="display:none;">
+                  <label for="refNewGroup">Nome da Nova Categoria</label>
+                  <input type="text" id="refNewGroup" placeholder="Ex.: Itens Mágicos">
+                </div>
+                <div class="field small">
+                  <label for="refTitle">Título</label>
+                  <input type="text" id="refTitle" placeholder="Ex.: Bola de Fogo">
+                </div>
+                <div class="field small">
+                  <label for="refTag">Tag (opcional)</label>
+                  <input type="text" id="refTag" placeholder="Ex.: Evocação">
+                </div>
+                <div class="field wide">
+                  <label for="refMeta">Meta (opcional)</label>
+                  <input type="text" id="refMeta" placeholder="Ex.: Mago · Ação · 45 metros · V, S, M · Instantânea">
+                </div>
+                <div class="field wide">
+                  <label for="refDescription">Descrição</label>
+                  <textarea id="refDescription" rows="3" placeholder="Texto da descrição..."></textarea>
+                </div>
+              </div>
+              <button id="addRefEntryBtn" type="button" class="ghost-btn">+ adicionar à referência</button>
+            </div>
+          </details>
+
+          <p class="ref-no-results" id="refNoResults" style="display:none;">Nenhuma entrada encontrada para essa busca.</p>
+          <p class="ref-empty-message" id="refEmptyMessage" style="display:none;">Nenhuma seção no compêndio. Crie uma nova categoria no formulário acima ou clique em "Restaurar seções padrão".</p>
+
+          <div class="ref-content" id="refContent">
+
+            <article class="ref-block" data-group="Condições" id="condicoes">
+              <h3 class="group-title">Condições</h3>
+
+              <div class="entry condition">
+                <h4>Agarrado</h4>
+                <p>Sua Velocidade é 0 e não pode se beneficiar de bônus de Velocidade. A condição termina se quem o agarra for Incapacitado, ou se um efeito o remover da área de alcance de quem o agarra.</p>
+              </div>
+
+              <div class="entry condition">
+                <h4>Amedrontado</h4>
+                <p>Você tem Desvantagem em testes de habilidade e rolagens de ataque enquanto a fonte do seu medo estiver visível, e não pode se aproximar voluntariamente dela.</p>
+              </div>
+
+              <div class="entry condition">
+                <h4>Atordoado</h4>
+                <p>Você fica Incapacitado, não pode se mover e fala apenas de forma hesitante. Rolagens de ataque contra você têm Vantagem, e você falha automaticamente em testes de resistência de Força e Destreza.</p>
+              </div>
+
+              <div class="entry condition">
+                <h4>Caído</h4>
+                <p>Sua única opção de movimento é rastejar, a menos que você use metade do seu deslocamento para ficar de pé. Você tem Desvantagem nas rolagens de ataque. Uma rolagem de ataque contra você tem Vantagem se o atacante estiver a até 1,5 metro; caso contrário, tem Desvantagem.</p>
+              </div>
+
+              <div class="entry condition">
+                <h4>Cego</h4>
+                <p>Você não pode ver e falha automaticamente em qualquer teste de habilidade que exija visão. Rolagens de ataque contra você têm Vantagem, e suas rolagens de ataque têm Desvantagem.</p>
+              </div>
+
+              <div class="entry condition">
+                <h4>Enfeitiçado</h4>
+                <p>Você não pode atacar quem o enfeitiçou nem alvejá-lo com habilidades ou magias prejudiciais. Quem o enfeitiçou tem Vantagem em testes de habilidade para interagir socialmente com você.</p>
+              </div>
+
+              <div class="entry condition">
+                <h4>Envenenado</h4>
+                <p>Você tem Desvantagem em rolagens de ataque e testes de habilidade enquanto estiver Envenenado.</p>
+              </div>
+
+              <div class="entry condition">
+                <h4>Impedido</h4>
+                <p>Sua Velocidade se torna 0 e não pode se beneficiar de bônus de Velocidade. Rolagens de ataque contra você têm Vantagem, suas rolagens de ataque têm Desvantagem, e você tem Desvantagem em testes de resistência de Destreza.</p>
+              </div>
+
+              <div class="entry condition">
+                <h4>Inconsciente</h4>
+                <p>Você fica Incapacitado, não pode se mover ou falar, e não tem consciência do que ocorre ao redor. Você derruba o que estiver segurando e cai Caído. Falha automaticamente em testes de resistência de Força e Destreza. Rolagens de ataque contra você têm Vantagem, e qualquer acerto a até 1,5 metro é um Acerto Crítico.</p>
+              </div>
+
+              <div class="entry condition">
+                <h4>Incapacitado</h4>
+                <p>Você não pode realizar ações, ações bônus ou Reações.</p>
+              </div>
+
+              <div class="entry condition">
+                <h4>Invisível</h4>
+                <p>Você não pode ser visto sem o uso de magia ou sentido especial, e é considerado Fortemente Obscurecido para fins de esconderijo. Rolagens de ataque contra você têm Desvantagem, e suas rolagens de ataque têm Vantagem.</p>
+              </div>
+
+              <div class="entry condition">
+                <h4>Paralisado</h4>
+                <p>Você fica Incapacitado e não pode se mover ou falar. Falha automaticamente em testes de resistência de Força e Destreza. Rolagens de ataque contra você têm Vantagem, e qualquer acerto a até 1,5 metro é um Acerto Crítico.</p>
+              </div>
+
+              <div class="entry condition">
+                <h4>Petrificado</h4>
+                <p>Você e seus pertences não presos ao corpo se transformam em substância sólida e inanimada (geralmente pedra). Seu peso aumenta em 10 vezes, e você para de envelhecer. Você fica Incapacitado, não pode se mover ou falar, e não tem consciência do ambiente. Rolagens de ataque contra você têm Vantagem. Você falha automaticamente em testes de resistência de Força e Destreza, tem Resistência a todo dano, e é imune a veneno e doença.</p>
+              </div>
+
+              <div class="entry condition">
+                <h4>Surdo</h4>
+                <p>Você não pode ouvir e falha automaticamente em qualquer teste de habilidade que exija audição.</p>
+              </div>
+
+              <div class="entry condition">
+                <h4>Exaustão <span class="tag">Níveis 1–6</span></h4>
+                <p>Exaustão é medida em níveis acumulativos (1 a 6). Cada nível impõe -2 cumulativo em qualquer Teste de d20 (testes de habilidade, testes de resistência e rolagens de ataque) e reduz sua Velocidade em 1,5 metro — sem afetar seu máximo de Pontos de Vida. No nível 6, a criatura morre. Um Descanso Longo reduz seu nível de Exaustão em 1, desde que você tenha se alimentado e bebido água durante o descanso.</p>
+              </div>
+            </article>
+
+          </div>
+        </div>
+      </div>
+    </section>
+
+    <footer>
+      <p>Ficha gerada a partir do material da campanha · uso pessoal</p>
+    </footer>
+
+  </main>
+</div>
+
+<!-- ===================== MODAL DE CONFIRMAÇÃO (substitui confirm() nativo) ===================== -->
+<div id="customConfirmOverlay" class="custom-confirm-overlay" style="display:none;" role="dialog" aria-modal="true" aria-labelledby="customConfirmMessage">
+  <div class="custom-confirm-box">
+    <p id="customConfirmMessage" class="custom-confirm-message"></p>
+    <div class="custom-confirm-actions">
+      <button type="button" id="customConfirmCancel" class="ghost-btn">Cancelar</button>
+      <button type="button" id="customConfirmOk" class="ghost-btn custom-confirm-ok">Remover</button>
+    </div>
+  </div>
+</div>
+
+<!-- ===================== MODAL DE PROMPT (texto livre — nome de personagem, etc.) ===================== -->
+<div id="customPromptOverlay" class="custom-confirm-overlay" style="display:none;" role="dialog" aria-modal="true" aria-labelledby="customPromptMessage">
+  <div class="custom-confirm-box">
+    <p id="customPromptMessage" class="custom-confirm-message"></p>
+    <input type="text" id="customPromptInput" class="custom-prompt-input" maxlength="80" aria-label="Valor">
+    <div class="custom-confirm-actions">
+      <button type="button" id="customPromptCancel" class="ghost-btn">Cancelar</button>
+      <button type="button" id="customPromptOk" class="ghost-btn custom-confirm-ok">Ok</button>
+    </div>
+  </div>
+</div>
+
+<div id="saveErrorToast" class="save-error-toast" role="alert" aria-live="assertive" style="display:none;">
+  ⚠️ <span id="saveErrorToastMessage">Erro ao salvar a ficha! Tente novamente.</span>
+</div>
+
+<div id="undoToast" class="undo-toast" role="status" aria-live="polite" style="display:none;">
+  <span id="undoToastMessage">Linha removida.</span>
+  <button type="button" id="undoToastBtn" class="ghost-btn">Desfazer (Ctrl+Z)</button>
+</div>
+
+<script type="module" src="app.js"></script>
+</body>
+</html>

@@ -1,0 +1,81 @@
+{
+  "name": "Tuffon-El-Diablo",
+  "version": "1.0.0",
+  "description": "Ficha D&D",
+  "main": "main.js",
+  "scripts": {
+    "start": "electron .",
+    "test": "node --test",
+    "build": "electron-builder",
+    "build:win": "electron-builder --win",
+    "build:mac": "electron-builder --mac",
+    "build:linux": "electron-builder --linux"
+  },
+  "author": "Yagom",
+  "license": "ISC",
+  "engines": {
+    "node": ">=20.19.0"
+  },
+  "devDependencies": {
+    "electron": "^43.0.0",
+    "electron-builder": "^26.0.12"
+  },
+  "dependencies": {
+    "electron-updater": "^6.8.9"
+  },
+  "build": {
+    "appId": "com.yagom.tuffoneldiablo",
+    "productName": "Tuffon El Diablo",
+    "directories": {
+      "output": "dist",
+      "buildResources": "build"
+    },
+    "files": [
+      "main.js",
+      "preload.js",
+      "app.js",
+      "calc.js",
+      "ui.js",
+      "tables.js",
+      "reference.js",
+      "persistence.js",
+      "portrait.js",
+      "survival.js",
+      "rules-engine.js",
+      "migrations.js",
+      "ref-order.js",
+      "domains.js",
+      "index.html",
+      "style.css",
+      "icon.ico",
+      "package.json",
+      "!node_modules/**/{test,tests,__tests__,example,examples,.bin}/**",
+      "!**/*.{md,ts,map}",
+      "!**/{.github,.vscode,docs}/**"
+    ],
+    "win": {
+      "target": "nsis",
+      "icon": "icon.ico"
+    },
+    "mac": {
+      "target": "dmg",
+      "icon": "build/icon.icns",
+      "category": "public.app-category.role-playing-games"
+    },
+    "linux": {
+      "target": [
+        "AppImage"
+      ],
+      "icon": "build/icons",
+      "category": "Game"
+    },
+    "publish": [
+      {
+        "provider": "github",
+        "owner": "NimbouKaka",
+        "repo": "tuffon-el-diablo",
+        "releaseType": "release"
+      }
+    ]
+  }
+}
