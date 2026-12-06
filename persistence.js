@@ -21,8 +21,10 @@ import {
   setRefOrder, getRefOrder, applyRefOrder,
   setRemovedGroupIds, getRemovedGroupIds, applyRemovedGroups,
   setRefGroupOrder, getRefGroupOrder, applyRefGroupOrder,
+  setRefPages, getRefPages, applyRefPages,
 } from './reference.js';
 import { SCHEMA_VERSION, migrateState } from './migrations.js';
+import { slugForFilename, debounce, normalizeState } from './state-utils.js';
 export { SCHEMA_VERSION, migrateState };
 
 const classesTableBody = document.querySelector('#classesTable tbody');
@@ -98,7 +100,7 @@ async function refreshCharacterSelect() {
 // aqui: são recomputados de qualquer forma pelas próprias funções de cálculo.
 function resetSheetToBlank() {
   document.querySelectorAll('input[id], textarea[id], select[id]').forEach(el => {
-    if (el.readOnly || el.disabled) return;
+    if (el.readOnly || el.disabled || el.dataset.machineConfig === 'true') return;
     if (el.type === 'checkbox') { el.checked = false; return; }
     if (el.tagName === 'SELECT') { el.selectedIndex = 0; return; }
     el.value = '';
@@ -129,6 +131,7 @@ function resetSheetToBlank() {
   setRemovedEntryKeys([]);
   setRemovedGroupIds([]);
   setRefGroupOrder([]);
+  setRefPages({});
   clearCustomRefEntries();
   resetSurvivalState();
 
@@ -216,6 +219,7 @@ if (deleteCharacterBtn) {
 function gatherState() {
   const fields = {};
   document.querySelectorAll('input[id], textarea[id], select[id]').forEach(el => {
+    if (el.dataset.machineConfig === 'true') return;
     fields[el.id] = (el.type === 'checkbox') ? el.checked : el.value;
   });
   const abilities = Array.from(document.querySelectorAll('[data-ability] .score')).map(i => i.value);
@@ -232,13 +236,20 @@ function gatherState() {
     refOrder: getRefOrder(),
     refGroupOrder: getRefGroupOrder(),
     removedGroupIds: getRemovedGroupIds(),
+    refPages: getRefPages(),
   };
+}
+
+function updateSaveIndicatorText(text) {
+  if (!saveIndicator) return;
+  saveIndicator.textContent = text;
+  saveIndicator.title = text;
 }
 
 function setUnsavedStatus() {
   hasUnsavedChanges = true;
   if (!saveIndicator) return;
-  saveIndicator.textContent = 'Alterações pendentes...';
+  updateSaveIndicatorText('Alterações pendentes...');
   saveIndicator.classList.remove('just-saved');
 }
 
@@ -258,19 +269,19 @@ export async function saveState() {
     if (!result || result.ok === false) throw new Error(result && result.error);
     hasUnsavedChanges = false;
     if (saveIndicator) {
-      saveIndicator.textContent = 'Ficha salva com sucesso!';
+      updateSaveIndicatorText('Ficha salva com sucesso!');
       saveIndicator.classList.remove('save-error');
       saveIndicator.classList.add('just-saved');
       clearTimeout(saveState._t);
       saveState._t = setTimeout(() => {
         saveIndicator.classList.remove('just-saved');
-        saveIndicator.textContent = 'Alterações não salvas';
+        updateSaveIndicatorText('Alterações não salvas');
       }, 1500);
     }
   } catch (e) {
     console.warn('Não foi possível salvar os dados:', e);
     if (saveIndicator) {
-      saveIndicator.textContent = 'Erro ao salvar! Tente novamente.';
+      updateSaveIndicatorText('Erro ao salvar! Tente novamente.');
       saveIndicator.classList.add('save-error');
     }
     // O texto discreto do indicador pode passar despercebido; um erro real de
@@ -280,13 +291,6 @@ export async function saveState() {
   }
 }
 
-function debounce(fn, delay) {
-  let t;
-  return (...args) => {
-    clearTimeout(t);
-    t = setTimeout(() => fn(...args), delay);
-  };
-}
 // 800ms -> 1200ms: em fichas grandes (muitas linhas de inventário/magias),
 // cada tecla digitada ainda agenda gatherState() + gravação em arquivo depois
 // do debounce; aumentar a janela reduz a frequência de escrita em disco sem
@@ -318,7 +322,8 @@ if (autoSaveToggle) {
   });
 }
 
-document.addEventListener('input', () => {
+document.addEventListener('input', (event) => {
+  if (event.target && event.target.dataset && event.target.dataset.machineConfig === 'true') return;
   setUnsavedStatus();
   if (autoSaveToggle && autoSaveToggle.checked) debouncedSave();
 });
@@ -346,13 +351,6 @@ const exportDataBtn = document.getElementById('exportDataBtn');
 const importDataBtn = document.getElementById('importDataBtn');
 const importFileInput = document.getElementById('importFileInput');
 
-function slugForFilename(text) {
-  return (text || '').trim()
-    .normalize('NFD').replace(/[\u0300-\u036f]/g, '') // remove acentos
-    .replace(/[^\w\-]+/g, '_')
-    .replace(/^_+|_+$/g, '') || 'ficha';
-}
-
 function exportState() {
   const state = gatherState();
   const blob = new Blob([JSON.stringify(state, null, 2)], { type: 'application/json' });
@@ -377,7 +375,12 @@ function importStateFromFile(file) {
       await customConfirm('Arquivo inválido: não foi possível interpretar o JSON.', 'Ok');
       return;
     }
-    state = migrateState(state);
+    const normalized = normalizeState(state);
+    if (!normalized) {
+      await customConfirm('Arquivo inválido: o JSON não representa uma ficha válida.', 'Ok');
+      return;
+    }
+    state = normalized;
     const ok = await customConfirm(
       'Importar esta ficha vai substituir os dados atualmente exibidos na tela. Continuar?',
       'Importar'
@@ -506,11 +509,12 @@ export async function loadState() {
     }
   }
   if (!state) return;
-  state = migrateState(state);
+  state = normalizeState(state);
+  if (!state) return;
 
   Object.entries(state.fields || {}).forEach(([id, value]) => {
     const el = document.getElementById(id);
-    if (!el) return;
+    if (!el || el.dataset.machineConfig === 'true') return;
     if (el.type === 'checkbox') {
       el.checked = !!value;
     } else {
@@ -601,6 +605,9 @@ export async function loadState() {
     applyRefOrder();
   }
 
+  setRefPages(state.refPages || {});
+  applyRefPages();
+
   populateRefGroupSelect(state.fields && state.fields.refGroupSelect);
 
   updateMods();
@@ -608,7 +615,7 @@ export async function loadState() {
   syncConcentration();
   syncPortraitPreview();
   hasUnsavedChanges = false;
-  if (saveIndicator) saveIndicator.textContent = 'Alterações não salvas';
+  updateSaveIndicatorText('Alterações não salvas');
 }
 
 // ---------- Confirmação de saída com dados não salvos ----------

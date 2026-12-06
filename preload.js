@@ -24,4 +24,18 @@ contextBridge.exposeInMainWorld('api', {
   getBackupFolder: () => ipcRenderer.invoke('backup:getFolder'),
   chooseBackupFolder: () => ipcRenderer.invoke('backup:chooseFolder'),
   clearBackupFolder: () => ipcRenderer.invoke('backup:clearFolder'),
+  // Livro de regras em PDF (caminho permanece isolado no processo principal).
+  getBookInfo: () => ipcRenderer.invoke('book:getInfo'),
+  chooseBookPdf: () => ipcRenderer.invoke('book:choose'),
+  clearBookPdf: () => ipcRenderer.invoke('book:clear'),
+  setBookOffset: (offset) => ipcRenderer.invoke('book:setOffset', offset),
+  openBookPage: (page) => ipcRenderer.invoke('book:open', page),
+  previewBookPage: (pdfPage) => ipcRenderer.invoke('book:previewPage', pdfPage),
+  scanBookSpells: (range) => ipcRenderer.invoke('book:scanSpells', range),
+  cancelBookScan: () => ipcRenderer.invoke('book:cancelScan'),
+  onBookScanProgress: (callback) => {
+    const listener = (_event, payload) => callback(payload);
+    ipcRenderer.on('book:scanProgress', listener);
+    return () => ipcRenderer.removeListener('book:scanProgress', listener);
+  },
 });

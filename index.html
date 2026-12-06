@@ -35,9 +35,9 @@
     <nav class="rail-nav" id="railNav" aria-label="Domínios da ficha"></nav>
 
     <div class="rail-footer">
-      <span id="saveIndicator" class="save-indicator">Alterações não salvas</span>
-      <button id="saveDataBtn" type="button" class="save-btn">Salvar Ficha</button>
-      <button id="darkModeToggle" type="button" class="rail-theme-btn">🌙 Modo Escuro</button>
+      <span id="saveIndicator" class="save-indicator" title="Alterações não salvas">Alterações não salvas</span>
+      <button id="saveDataBtn" type="button" class="save-btn" aria-label="Salvar Ficha" title="Salvar Ficha">Salvar Ficha</button>
+      <button id="darkModeToggle" type="button" class="rail-theme-btn" aria-label="Modo Escuro" title="Modo Escuro">🌙 Modo Escuro</button>
     </div>
   </aside>
 
@@ -136,6 +136,10 @@
           </label>
         </div>
       </div>
+
+      <footer>
+        <p>Ficha gerada a partir do material da campanha · uso pessoal</p>
+      </footer>
     </section>
 
     <!-- ===================== DOMÍNIO: IDENTIDADE ===================== -->
@@ -179,7 +183,6 @@
         <h2 class="domain-title" tabindex="-1">Classes &amp; Multiclasse</h2>
       </div>
       <div class="card classes-card">
-        <h2>Classes &amp; Multiclasse</h2>
         <div class="table-scroll">
           <table id="classesTable">
             <thead>
@@ -216,7 +219,6 @@
         <h2 class="domain-title" tabindex="-1">Atributos</h2>
       </div>
       <div class="card stats-grid">
-        <h2>Atributos</h2>
         <div class="abilities-columns">
           <div class="ability-row" data-ability>
             <span class="ability-name">FOR</span>
@@ -259,7 +261,6 @@
         <h2 class="domain-title" tabindex="-1">Combate</h2>
       </div>
       <div class="card combat">
-        <h2>Combate</h2>
         <div class="combat-layout">
           <div class="combat-col">
             <div class="combat-grid">
@@ -380,7 +381,6 @@
         <h2 class="domain-title" tabindex="-1">Testes de Resistência</h2>
       </div>
       <div class="card saves">
-        <h2>Testes de Resistência</h2>
         <div class="table-scroll">
           <table class="calc-table" id="savesTable">
             <thead><tr><th>Atributo</th><th>Proficiente</th><th>Bônus <span class="auto-badge">auto</span></th></tr></thead>
@@ -397,7 +397,6 @@
         <h2 class="domain-title" tabindex="-1">Perícias</h2>
       </div>
       <div class="card skills-card">
-        <h2>Perícias</h2>
         <div class="table-scroll">
           <table class="calc-table" id="skillsTable">
             <thead><tr><th>Perícia</th><th>Atr.</th><th>Proficiência</th><th>Bônus <span class="auto-badge">auto</span></th></tr></thead>
@@ -414,7 +413,6 @@
         <h2 class="domain-title" tabindex="-1">Conjuração</h2>
       </div>
       <div class="card spellcasting">
-        <h2>Conjuração</h2>
         <div class="spellcasting-layout">
           <div class="spellcasting-col">
             <div class="combat-grid">
@@ -468,7 +466,6 @@
         <h2 class="domain-title" tabindex="-1">Armas &amp; Truques</h2>
       </div>
       <div class="card weapons">
-        <h2>Armas &amp; Truques</h2>
         <div class="table-scroll">
           <table id="weaponsTable">
             <thead>
@@ -489,7 +486,6 @@
         <h2 class="domain-title" tabindex="-1">Recursos de Classe &amp; Descansos</h2>
       </div>
       <div class="card resources">
-        <h2>Recursos de Classe &amp; Descansos</h2>
         <div class="rest-buttons">
           <button id="shortRestBtn" type="button" class="ghost-btn">Descanso Curto</button>
           <button id="longRestBtn" type="button" class="ghost-btn">Descanso Longo</button>
@@ -514,7 +510,6 @@
         <h2 class="domain-title" tabindex="-1">Inventário</h2>
       </div>
       <div class="card inventory">
-        <h2>Inventário</h2>
         <div class="table-scroll">
           <table id="inventoryTable">
             <thead>
@@ -651,6 +646,36 @@
         </div>
 
         <div class="compendium-main">
+          <details class="card book-panel-details" id="bookPanelDetails">
+            <summary class="book-panel-summary">
+              <span>Livro (PDF)</span>
+              <span id="bookSummaryStatus" class="book-summary-status">Nenhum PDF vinculado</span>
+            </summary>
+            <div class="book-panel-body">
+              <p id="bookWarning" class="book-warning" role="status" style="display:none;"></p>
+              <div class="book-panel-row">
+                <div class="book-file-info">
+                  <span class="book-file-label">Arquivo vinculado:</span>
+                  <strong id="bookFileStatus">Nenhum PDF vinculado</strong>
+                </div>
+                <div class="book-panel-actions">
+                  <button type="button" id="bookChooseBtn" class="ghost-btn">Escolher PDF…</button>
+                  <button type="button" id="bookClearBtn" class="ghost-btn" disabled>Remover vínculo</button>
+                  <button type="button" id="bookImportSpellsBtn" class="ghost-btn" disabled title="Vincule um PDF para importar magias">Importar magias do livro…</button>
+                </div>
+              </div>
+              <div class="book-offset-row">
+                <label for="bookOffsetInput">Deslocamento de páginas</label>
+                <div class="book-offset-controls">
+                  <input type="number" id="bookOffsetInput" min="-999" max="999" step="1" value="0" data-machine-config="true">
+                  <button type="button" id="bookSaveOffsetBtn" class="ghost-btn">Aplicar</button>
+                </div>
+                <p class="book-offset-help">Se a página 10 do livro é a página 14 do PDF, use 4</p>
+              </div>
+              <p class="book-privacy-note">O PDF e o deslocamento ficam salvos apenas neste computador e não entram na ficha nem em exportações JSON.</p>
+            </div>
+          </details>
+
           <div class="ref-search-wrap">
             <input type="search" id="refSearch" class="ref-search" placeholder="Buscar por nome ou tag (ex.: truque, concentração, agarrado)...">
             <span class="ref-search-count" id="refSearchCount"></span>
@@ -676,6 +701,10 @@
                 <div class="field small">
                   <label for="refTag">Tag (opcional)</label>
                   <input type="text" id="refTag" placeholder="Ex.: Evocação">
+                </div>
+                <div class="field small">
+                  <label for="refPage">Página no livro (opcional)</label>
+                  <input type="number" id="refPage" min="1" max="99999" step="1" placeholder="Ex.: 241">
                 </div>
                 <div class="field wide">
                   <label for="refMeta">Meta (opcional)</label>
@@ -779,10 +808,6 @@
       </div>
     </section>
 
-    <footer>
-      <p>Ficha gerada a partir do material da campanha · uso pessoal</p>
-    </footer>
-
   </main>
 </div>
 
@@ -816,6 +841,115 @@
 <div id="undoToast" class="undo-toast" role="status" aria-live="polite" style="display:none;">
   <span id="undoToastMessage">Linha removida.</span>
   <button type="button" id="undoToastBtn" class="ghost-btn">Desfazer (Ctrl+Z)</button>
+</div>
+
+<div id="bookToast" class="book-toast" role="status" aria-live="polite" style="display:none;">
+  <span id="bookToastMessage"></span>
+</div>
+
+<!-- ===================== MODAL DE IMPORTAÇÃO ASSISTIDA DE MAGIAS DO PDF ===================== -->
+<div id="bookImportOverlay" class="custom-confirm-overlay" style="display:none;" role="dialog" aria-modal="true" aria-labelledby="bookImportTitle">
+  <div class="book-import-box">
+    <div class="book-import-header">
+      <h3 id="bookImportTitle" class="book-import-title">Importar magias do livro (PDF)</h3>
+      <button type="button" id="bookImportCloseBtn" class="ghost-btn" aria-label="Fechar janela de importação">✕</button>
+    </div>
+
+    <p class="book-import-note">Revise sempre o texto extraído e a prévia antes de confirmar. Nada é salvo automaticamente sem sua confirmação.</p>
+    <p id="bookImportOffsetWarning" class="book-warning" role="status" style="display:none;"></p>
+
+    <!-- Etapa 1: Intervalo e Diagnóstico -->
+    <div class="book-import-section">
+      <h4 class="book-import-subtitle">1. Intervalo de páginas e diagnóstico</h4>
+      <div class="book-import-range-grid">
+        <div class="field small">
+          <label for="bookScanFromInput">Página inicial (livro)</label>
+          <input type="number" id="bookScanFromInput" min="1" max="99999" step="1" value="1" data-machine-config="true">
+          <span id="bookScanFromReadout" class="book-page-pair">Livro p. 1 / PDF p. 1</span>
+        </div>
+        <div class="field small">
+          <label for="bookScanToInput">Página final (livro)</label>
+          <input type="number" id="bookScanToInput" min="1" max="99999" step="1" value="10" data-machine-config="true">
+          <span id="bookScanToReadout" class="book-page-pair">Livro p. 10 / PDF p. 10</span>
+        </div>
+      </div>
+
+      <div class="book-import-actions-row">
+        <button type="button" id="bookScanStartBtn" class="ghost-btn custom-confirm-ok">Varrer magias no intervalo</button>
+      </div>
+
+      <div class="book-diag-bar">
+        <div class="field small">
+          <label for="bookDiagPageInput">Inspecionar página (livro)</label>
+          <input type="number" id="bookDiagPageInput" min="1" max="99999" step="1" value="1" data-machine-config="true">
+          <span id="bookDiagPageReadout" class="book-page-pair">Livro p. 1 / PDF p. 1</span>
+        </div>
+        <button type="button" id="bookDiagBtn" class="ghost-btn">Ver texto de uma página</button>
+      </div>
+
+      <div id="bookDiagResult" class="book-diag-result" style="display:none;">
+        <p id="bookDiagMeta" class="book-diag-meta"></p>
+        <div class="book-diag-columns">
+          <div class="book-diag-pane">
+            <h5>Texto limpo extraído</h5>
+            <pre id="bookDiagCleanText" class="book-diag-pre"></pre>
+          </div>
+          <div class="book-diag-pane">
+            <h5>Itens descartados</h5>
+            <ul id="bookDiagDiscardedList" class="book-diag-discarded"></ul>
+          </div>
+        </div>
+      </div>
+    </div>
+
+    <!-- Etapa 2: Progresso -->
+    <div id="bookScanProgressWrap" class="book-scan-progress" style="display:none;">
+      <progress id="bookScanProgressBar" max="100" value="0"></progress>
+      <div class="book-scan-progress-row">
+        <span id="bookScanProgressText">Preparando varredura…</span>
+        <button type="button" id="bookScanCancelBtn" class="ghost-btn">Cancelar</button>
+      </div>
+    </div>
+
+    <!-- Etapa 3: Prévia -->
+    <div id="bookPreviewSection" class="book-import-section" style="display:none;">
+      <div class="book-preview-header">
+        <h4 class="book-import-subtitle">2. Prévia para revisão</h4>
+        <div class="book-preview-bulk-actions">
+          <button type="button" id="bookPreviewSelectAllBtn" class="ghost-btn">Selecionar todas</button>
+          <button type="button" id="bookPreviewClearAllBtn" class="ghost-btn">Desmarcar todas</button>
+        </div>
+      </div>
+      <p id="bookPreviewSummary" class="book-preview-summary"></p>
+      <div id="bookPreviewList" class="book-preview-list"></div>
+
+      <div id="bookUnrecognizedSection" class="book-unrecognized-section" style="display:none;">
+        <h5>Blocos não reconhecidos (revise ou cadastre manualmente)</h5>
+        <div id="bookUnrecognizedList" class="book-unrecognized-list"></div>
+      </div>
+    </div>
+
+    <div class="book-import-footer">
+      <button type="button" id="bookImportFooterCloseBtn" class="ghost-btn">Fechar</button>
+      <button type="button" id="bookImportConfirmBtn" class="ghost-btn custom-confirm-ok" disabled>Importar selecionadas</button>
+    </div>
+  </div>
+</div>
+
+<!-- ===================== MODAL DE CONFLITO DE DUPLICADAS ===================== -->
+<div id="bookDuplicateOverlay" class="custom-confirm-overlay" style="display:none;" role="dialog" aria-modal="true" aria-labelledby="bookDuplicateMessage">
+  <div class="custom-confirm-box">
+    <p id="bookDuplicateMessage" class="custom-confirm-message"></p>
+    <label class="book-dup-apply-all">
+      <input type="checkbox" id="bookDuplicateApplyAll" data-machine-config="true">
+      <span>Aplicar esta escolha a todas as duplicadas restantes</span>
+    </label>
+    <div class="custom-confirm-actions book-dup-actions">
+      <button type="button" id="bookDupSkipBtn" class="ghost-btn">Pular</button>
+      <button type="button" id="bookDupReplaceBtn" class="ghost-btn">Substituir</button>
+      <button type="button" id="bookDupKeepBothBtn" class="ghost-btn custom-confirm-ok">Manter as duas</button>
+    </div>
+  </div>
 </div>
 
 <script type="module" src="app.js"></script>

@@ -1,7 +1,17 @@
-const { app, BrowserWindow, ipcMain, protocol, net, dialog } = require('electron');
+const { app, BrowserWindow, ipcMain, protocol, net, dialog, shell } = require('electron');
 const path = require('path');
 const fs = require('fs');
 const { pathToFileURL } = require('url');
+const {
+  sanitizePage,
+  sanitizeOffset,
+  computePdfPage,
+  buildPdfUrl,
+  isPdfPath,
+} = require('./book-utils.cjs');
+const { openPdfDocument } = require('./book-extract.cjs');
+const { extractPageLayout, findRepeatedEdgeTexts } = require('./book-layout.cjs');
+const { parseSpellBlocks } = require('./spell-parser.cjs');
 
 // ---------- Autoupdate (electron-updater) ----------
 // Só é útil em builds empacotados e publicadas (ver "build.publish" em
@@ -255,6 +265,495 @@ ipcMain.handle('backup:clearFolder', () => {
   delete settings.backupFolder;
   writeSettings(settings);
   return null;
+});
+
+// ---------- Livro de regras em PDF (caminho salvo apenas no processo principal) ----------
+let bookWindow = null;
+let currentBookFileUrl = null;
+
+function validatePdfFile(filePath) {
+  if (!filePath || typeof filePath !== 'string' || !isPdfPath(filePath)) {
+    return { ok: false, error: 'O arquivo selecionado precisa ter extensão .pdf.' };
+  }
+  try {
+    const stat = fs.statSync(filePath);
+    if (!stat.isFile()) {
+      return { ok: false, error: 'O caminho vinculado não é um arquivo válido.' };
+    }
+    fs.accessSync(filePath, fs.constants.R_OK);
+    return { ok: true };
+  } catch {
+    return { ok: false, error: 'O arquivo PDF vinculado não foi encontrado ou não pode ser lido.' };
+  }
+}
+
+function isValidOffsetInput(val) {
+  if (typeof val === 'number') {
+    return Number.isInteger(val) && val >= -999 && val <= 999;
+  }
+  if (typeof val === 'string') {
+    const trimmed = val.trim();
+    if (!/^[+-]?\d+$/.test(trimmed)) return false;
+    const parsed = Number(trimmed);
+    return Number.isInteger(parsed) && parsed >= -999 && parsed <= 999;
+  }
+  return false;
+}
+
+function getBookInfo() {
+  const settings = readSettings();
+  const offset = sanitizeOffset(settings.bookPageOffset);
+  const rawPath = typeof settings.bookPdfPath === 'string' && settings.bookPdfPath.trim()
+    ? settings.bookPdfPath
+    : null;
+
+  if (!rawPath) {
+    return { linked: false, fileName: null, offset };
+  }
+
+  const fileName = path.basename(rawPath);
+  const check = validatePdfFile(rawPath);
+  if (!check.ok) {
+    return {
+      linked: false,
+      fileName,
+      offset,
+      warning: `O arquivo PDF vinculado (${fileName}) não foi encontrado ou não pode ser lido. Vincule-o novamente.`,
+    };
+  }
+
+  return { linked: true, fileName, offset };
+}
+
+ipcMain.handle('book:getInfo', () => getBookInfo());
+
+ipcMain.handle('book:choose', async (event) => {
+  const win = BrowserWindow.fromWebContents(event.sender);
+  const { canceled, filePaths } = await dialog.showOpenDialog(win, {
+    title: 'Escolher livro em PDF',
+    properties: ['openFile'],
+    filters: [{ name: 'Arquivos PDF', extensions: ['pdf'] }],
+  });
+  if (canceled || !filePaths || !filePaths[0]) {
+    return { ok: false, canceled: true, ...getBookInfo() };
+  }
+
+  const chosenPath = filePaths[0];
+  const check = validatePdfFile(chosenPath);
+  if (!check.ok) {
+    return { ok: false, error: check.error, ...getBookInfo() };
+  }
+
+  const settings = readSettings();
+  settings.bookPdfPath = chosenPath;
+  if (settings.bookPageOffset === undefined) {
+    settings.bookPageOffset = 0;
+  }
+  writeSettings(settings);
+  return { ok: true, ...getBookInfo() };
+});
+
+ipcMain.handle('book:clear', () => {
+  const settings = readSettings();
+  delete settings.bookPdfPath;
+  writeSettings(settings);
+  return { ok: true, ...getBookInfo() };
+});
+
+ipcMain.handle('book:setOffset', (_event, offsetValue) => {
+  if (!isValidOffsetInput(offsetValue)) {
+    return {
+      ok: false,
+      error: 'O deslocamento de páginas deve ser um inteiro entre -999 e 999.',
+      ...getBookInfo(),
+    };
+  }
+  const settings = readSettings();
+  settings.bookPageOffset = sanitizeOffset(offsetValue);
+  writeSettings(settings);
+  return { ok: true, ...getBookInfo() };
+});
+
+ipcMain.handle('book:open', async (_event, page) => {
+  const safePage = sanitizePage(page);
+  if (safePage === null) {
+    return {
+      ok: false,
+      mode: 'window',
+      error: 'Número de página inválido (informe um inteiro entre 1 e 99999).',
+    };
+  }
+
+  const settings = readSettings();
+  const bookPath = typeof settings.bookPdfPath === 'string' && settings.bookPdfPath.trim()
+    ? settings.bookPdfPath
+    : null;
+  if (!bookPath) {
+    return {
+      ok: false,
+      mode: 'window',
+      error: 'Nenhum arquivo PDF está vinculado. Escolha um PDF no painel "Livro (PDF)".',
+    };
+  }
+
+  const check = validatePdfFile(bookPath);
+  if (!check.ok) {
+    return { ok: false, mode: 'window', error: check.error };
+  }
+
+  const offset = sanitizeOffset(settings.bookPageOffset);
+  const pdfPage = computePdfPage(safePage, offset);
+  const fileUrl = pathToFileURL(bookPath).toString();
+  const reusing = Boolean(bookWindow && !bookWindow.isDestroyed());
+
+  if (!reusing) {
+    bookWindow = new BrowserWindow({
+      width: 1100,
+      height: 850,
+      autoHideMenuBar: true,
+      title: `${path.basename(bookPath)} — p. ${pdfPage}`,
+      icon: path.join(__dirname, 'icon.ico'),
+      webPreferences: {
+        spellcheck: false,
+        sandbox: true,
+        contextIsolation: true,
+        nodeIntegration: false,
+      },
+    });
+
+    bookWindow.webContents.setWindowOpenHandler(() => ({ action: 'deny' }));
+    bookWindow.webContents.on('will-navigate', (navEvent, targetUrl) => {
+      if (
+        !currentBookFileUrl ||
+        (targetUrl !== currentBookFileUrl &&
+          !targetUrl.startsWith(`${currentBookFileUrl}?`) &&
+          !targetUrl.startsWith(`${currentBookFileUrl}#`))
+      ) {
+        navEvent.preventDefault();
+      }
+    });
+
+    bookWindow.on('closed', () => {
+      bookWindow = null;
+      currentBookFileUrl = null;
+    });
+  } else {
+    if (bookWindow.isMinimized()) bookWindow.restore();
+    bookWindow.focus();
+  }
+
+  currentBookFileUrl = fileUrl;
+  bookWindow.setTitle(`${path.basename(bookPath)} — p. ${pdfPage}`);
+  const targetUrl = buildPdfUrl(fileUrl, pdfPage, reusing ? Date.now() : undefined);
+
+  try {
+    await bookWindow.loadURL(targetUrl);
+    return { ok: true, mode: 'window' };
+  } catch (err) {
+    if (err && err.code === 'ERR_ABORTED') {
+      return { ok: true, mode: 'window' };
+    }
+    console.warn('Falha no visualizador embutido de PDF, abrindo no leitor externo:', err);
+    if (bookWindow && !bookWindow.isDestroyed()) {
+      bookWindow.destroy();
+    }
+    bookWindow = null;
+    currentBookFileUrl = null;
+
+    const openErr = await shell.openPath(bookPath);
+    if (!openErr) {
+      return { ok: true, mode: 'external' };
+    }
+    return {
+      ok: false,
+      mode: 'external',
+      error: `Não foi possível abrir o PDF (${openErr}).`,
+    };
+  }
+});
+
+// ---------- Diagnóstico e importação assistida de magias do PDF ----------
+const MAX_SCAN_PAGES = 400;
+let activeScanToken = null;
+
+function getValidatedLinkedBook() {
+  const settings = readSettings();
+  const bookPath = typeof settings.bookPdfPath === 'string' && settings.bookPdfPath.trim()
+    ? settings.bookPdfPath
+    : null;
+  if (!bookPath) {
+    return {
+      ok: false,
+      error: 'Nenhum arquivo PDF está vinculado. Escolha um PDF no painel "Livro (PDF)".',
+    };
+  }
+  const check = validatePdfFile(bookPath);
+  if (!check.ok) {
+    return { ok: false, error: check.error };
+  }
+  return {
+    ok: true,
+    bookPath,
+    offset: sanitizeOffset(settings.bookPageOffset),
+  };
+}
+
+ipcMain.handle('book:previewPage', async (_event, rawPdfPage) => {
+  const pdfPage = sanitizePage(rawPdfPage);
+  if (pdfPage === null) {
+    return {
+      ok: false,
+      error: 'Número de página do PDF inválido (informe um inteiro entre 1 e 99999).',
+    };
+  }
+
+  const linked = getValidatedLinkedBook();
+  if (!linked.ok) return { ok: false, error: linked.error };
+
+  let doc = null;
+  try {
+    doc = await openPdfDocument(linked.bookPath);
+    if (pdfPage > doc.numPages) {
+      return {
+        ok: false,
+        error: `A página ${pdfPage} excede o total de páginas do PDF (${doc.numPages}).`,
+      };
+    }
+
+    // Coleta páginas vizinhas (quando existirem) para detectar cabeçalhos/rodapés repetidos
+    const samplePages = [];
+    for (const p of [pdfPage - 1, pdfPage, pdfPage + 1]) {
+      if (p >= 1 && p <= doc.numPages) {
+        samplePages.push(await doc.getPageItems(p));
+      }
+    }
+
+    const repeatedEdgeTexts = findRepeatedEdgeTexts(
+      samplePages.map(p => p.items),
+      samplePages.map(p => ({ width: p.width, height: p.height })),
+      2
+    );
+
+    const targetRaw = samplePages.find(p => p.pageNumber === pdfPage);
+    const layout = extractPageLayout(
+      targetRaw.items,
+      { width: targetRaw.width, height: targetRaw.height },
+      { repeatedEdgeTexts }
+    );
+
+    return {
+      ok: true,
+      pdfPage,
+      numPages: doc.numPages,
+      offset: linked.offset,
+      temTexto: layout.hasText,
+      textoLimpo: layout.cleanText,
+      descartados: layout.discarded,
+      colunas: layout.columns,
+      hifensUnidos: layout.hyphensJoined,
+      detectedPrintedPage: layout.detectedPrintedPage,
+      detectedPrintedMatchesPdf:
+        linked.offset !== 0 &&
+        layout.detectedPrintedPage !== null &&
+        layout.detectedPrintedPage === pdfPage,
+    };
+  } catch (err) {
+    console.warn('Erro ao inspecionar página do PDF:', err);
+    return {
+      ok: false,
+      error: 'Não foi possível ler o texto desta página do PDF.',
+    };
+  } finally {
+    if (doc) {
+      await doc.destroy().catch((destroyErr) => {
+        console.warn('Falha ao liberar documento PDF:', destroyErr?.message || String(destroyErr));
+      });
+    }
+  }
+});
+
+ipcMain.handle('book:cancelScan', () => {
+  if (activeScanToken) {
+    activeScanToken.canceled = true;
+    return { ok: true };
+  }
+  return { ok: false };
+});
+
+ipcMain.handle('book:scanSpells', async (event, range = {}) => {
+  const fromPage = sanitizePage(range?.fromPage);
+  const toPage = sanitizePage(range?.toPage);
+  if (fromPage === null || toPage === null) {
+    return {
+      ok: false,
+      error: 'Informe páginas iniciais e finais válidas (inteiros entre 1 e 99999).',
+      blocos: [],
+      naoReconhecidos: [],
+      paginasSemTexto: [],
+    };
+  }
+  if (fromPage > toPage) {
+    return {
+      ok: false,
+      error: 'A página inicial deve ser menor ou igual à página final.',
+      blocos: [],
+      naoReconhecidos: [],
+      paginasSemTexto: [],
+    };
+  }
+  const totalRequested = toPage - fromPage + 1;
+  if (totalRequested > MAX_SCAN_PAGES) {
+    return {
+      ok: false,
+      error: `O intervalo máximo permitido por varredura é de ${MAX_SCAN_PAGES} páginas.`,
+      blocos: [],
+      naoReconhecidos: [],
+      paginasSemTexto: [],
+    };
+  }
+
+  const linked = getValidatedLinkedBook();
+  if (!linked.ok) {
+    return {
+      ok: false,
+      error: linked.error,
+      blocos: [],
+      naoReconhecidos: [],
+      paginasSemTexto: [],
+    };
+  }
+
+  if (activeScanToken) {
+    activeScanToken.canceled = true;
+  }
+  const scanToken = { canceled: false };
+  activeScanToken = scanToken;
+
+  let doc = null;
+  try {
+    doc = await openPdfDocument(linked.bookPath);
+    if (fromPage > doc.numPages) {
+      return {
+        ok: false,
+        error: `A página inicial (${fromPage}) excede o total do PDF (${doc.numPages}).`,
+        blocos: [],
+        naoReconhecidos: [],
+        paginasSemTexto: [],
+      };
+    }
+
+    const effectiveTo = Math.min(toPage, doc.numPages);
+    const total = effectiveTo - fromPage + 1;
+    const rawPages = [];
+
+    for (let p = fromPage; p <= effectiveTo; p++) {
+      if (scanToken.canceled) {
+        return {
+          ok: false,
+          canceled: true,
+          blocos: [],
+          naoReconhecidos: [],
+          paginasSemTexto: [],
+        };
+      }
+      const raw = await doc.getPageItems(p);
+      rawPages.push(raw);
+      if (!event.sender.isDestroyed()) {
+        event.sender.send('book:scanProgress', {
+          current: p - fromPage + 1,
+          total,
+          pdfPage: p,
+          phase: 'extracting',
+        });
+      }
+    }
+
+    if (scanToken.canceled) {
+      return {
+        ok: false,
+        canceled: true,
+        blocos: [],
+        naoReconhecidos: [],
+        paginasSemTexto: [],
+      };
+    }
+
+    const repeatedEdgeTexts = findRepeatedEdgeTexts(
+      rawPages.map(p => p.items),
+      rawPages.map(p => ({ width: p.width, height: p.height })),
+      Math.min(2, rawPages.length)
+    );
+
+    const paginasSemTexto = [];
+    const analyzedPages = [];
+    let detectedPrintedMatchesPdf = false;
+
+    for (const raw of rawPages) {
+      const layout = extractPageLayout(
+        raw.items,
+        { width: raw.width, height: raw.height },
+        { repeatedEdgeTexts }
+      );
+      if (!layout.hasText) {
+        paginasSemTexto.push(raw.pageNumber);
+        continue;
+      }
+      if (
+        linked.offset !== 0 &&
+        layout.detectedPrintedPage !== null &&
+        layout.detectedPrintedPage === raw.pageNumber
+      ) {
+        detectedPrintedMatchesPdf = true;
+      }
+      analyzedPages.push({
+        pageNumber: raw.pageNumber,
+        printedPage: layout.detectedPrintedPage,
+        lines: layout.lines,
+        paragraphs: layout.paragraphs,
+      });
+    }
+
+    if (!event.sender.isDestroyed()) {
+      event.sender.send('book:scanProgress', {
+        current: total,
+        total,
+        pdfPage: effectiveTo,
+        phase: 'parsing',
+      });
+    }
+
+    const parsed = parseSpellBlocks(analyzedPages);
+
+    return {
+      ok: true,
+      numPages: doc.numPages,
+      offset: linked.offset,
+      fromPage,
+      toPage: effectiveTo,
+      blocos: parsed.blocks,
+      naoReconhecidos: parsed.unrecognized,
+      paginasSemTexto,
+      detectedPrintedMatchesPdf,
+    };
+  } catch (err) {
+    console.warn('Erro ao varrer magias do PDF:', err);
+    return {
+      ok: false,
+      error: 'Falha ao analisar as páginas selecionadas do PDF.',
+      blocos: [],
+      naoReconhecidos: [],
+      paginasSemTexto: [],
+    };
+  } finally {
+    if (activeScanToken === scanToken) {
+      activeScanToken = null;
+    }
+    if (doc) {
+      await doc.destroy().catch((destroyErr) => {
+        console.warn('Falha ao liberar documento PDF:', destroyErr?.message || String(destroyErr));
+      });
+    }
+  }
 });
 
 // ---------- Exportar ficha em PDF ----------

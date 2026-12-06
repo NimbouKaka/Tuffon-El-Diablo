@@ -3,7 +3,7 @@
 // Módulo puro em JavaScript, sem referências ao DOM ou Electron.
 // ============================================================
 
-export const SCHEMA_VERSION = 4;
+export const SCHEMA_VERSION = 5;
 
 export const MIGRATIONS = {
   // v1 (fichas sem schemaVersion explícito) -> v2:
@@ -29,6 +29,13 @@ export const MIGRATIONS = {
     }
     if (!Array.isArray(state.removedGroupIds)) {
       state.removedGroupIds = [];
+    }
+    return state;
+  },
+  // v4 -> v5: introduz mapeamento de páginas do livro por entrada do Compêndio.
+  4: (state) => {
+    if (!state.refPages || typeof state.refPages !== 'object' || Array.isArray(state.refPages)) {
+      state.refPages = {};
     }
     return state;
   },

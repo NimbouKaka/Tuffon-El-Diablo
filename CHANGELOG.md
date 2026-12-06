@@ -6,6 +6,75 @@
 > os testes unitários do motor de regras, ou `npm run build` / `npm run build:win` para gerar
 > os instaladores.
 
+## 14. Correções (v1.2.0)
+
+### 14.1 Liberação de recursos do PDF (`book-extract.cjs`, `main.js`)
+- Corrigido o vazamento de documento e worker em `openPdfDocument()`: `PDFDocumentProxy` não possui `destroy()` em `pdfjs-dist` `6.5.438`; a limpeza passou a chamar `loadingTask.destroy()` de forma idempotente (chamadas repetidas não relançam erro).
+- Caso `loadingTask.promise` rejeite (ex.: PDF corrompido ou protegido), o `loadingTask` é destruído antes de relançar o erro para não deixar o worker pendente.
+- Em `main.js` (`book:previewPage` e `book:scanSpells`), os `.catch` de `doc.destroy()` agora registram falhas inesperadas via `console.warn` (apenas mensagem de erro, sem texto do livro ou caminho completo).
+- Adicionado `tests/book-extract.test.js` com PDF mínimo gerado em memória em diretório temporário (`os.tmpdir`), testando `numPages`, extração de `"Texto de Teste"`, `RangeError` fora do intervalo, `destroy()` idempotente e PDF corrompido.
+
+### 14.2 Versão mínima do Node (`package.json`, `.github/workflows/test.yml`, `README.md`, `tests/packaging.test.js`)
+- Atualizado `engines.node` em `package.json` para `>=22.13.0` (requisito do `pdfjs-dist` `6.5.438`), matriz do CI em `.github/workflows/test.yml` para `["22", "24"]` e pré-requisito no `README.md`.
+- Adicionado teste em `tests/packaging.test.js` comparando o mínimo de `engines.node` do projeto contra o menor mínimo exigido em `node_modules/pdfjs-dist/package.json`.
+
+### 14.3 Auditoria de dependências (`package-lock.json`)
+- Executado `npm audit --omit=dev` (identificava vulnerabilidade alta em `js-yaml` `4.3.0`, vinda de `electron-updater` e `electron-builder`) e `npm audit fix` (sem `--force`), atualizando `js-yaml` para `4.3.3` sem upgrade de major de `electron`, `electron-builder`, `electron-updater` ou `pdfjs-dist`.
+- Após a correção, `npm audit --omit=dev` retornou `found 0 vulnerabilities`.
+
+## 13. Extração assistida de magias do PDF para o Compêndio
+
+### 13.1 Arquitetura em três camadas (`book-extract.cjs`, `book-layout.cjs`, `spell-parser.cjs`)
+- `book-extract.cjs` (processo principal): leitura sob demanda em memória via `pdfjs-dist` (build legacy para Node, sem cache em disco e sem lógica de layout), extraindo `str`, `x`, `y`, `w`, `h`, `fontSize`, `fontName` e `transform`.
+- `book-layout.cjs` (módulo puro): reconstrução de ordem de leitura com detecção de calha entre duas colunas (preservando páginas de coluna única, tabelas e blocos de largura total), união de palavras hifenizadas no fim da linha (com lista editável de exceções e contagem no diagnóstico), descarte de cabeçalhos/rodapés/números de página/texto rotacionado ou marca d'água nas bordas, união de versalete com espaços falsos, detecção de títulos pela moda do corpo (sem nomes de fonte fixos), separação de parágrafos por recuo/espaçamento vertical e normalização NFC/ligaduras.
+- `spell-parser.cjs` (módulo puro): `parseSpellBlocks` com tabela de configuração no topo do módulo suportando PT-BR e EN (variações de 2014 e 2024), rótulos fora de ordem, truques sem número de nível, classes entre parênteses, material de componentes em múltiplas linhas, seção de níveis superiores e pontuação de confiança (encaminhando blocos duvidosos para `naoReconhecidos`).
+
+### 13.2 Diagnóstico, interface de importação assistida e empacotamento
+- Novos canais IPC em `main.js` e `preload.js`: `book:previewPage`, `book:scanSpells` (limite de 400 páginas por varredura, relatório de progresso via `book:scanProgress` e cancelamento via `book:cancelScan`), sem enviar o caminho completo nem cachear texto em disco.
+- Botão **Importar magias do livro…** no painel **Livro (PDF)** (habilitado apenas com PDF vinculado) abrindo modal acessível em ambos os temas: intervalo com exibição simultânea `Livro p. X / PDF p. Y`, diagnóstico **Ver texto de uma página** (texto limpo + itens descartados lado a lado), aviso se o deslocamento salvo diferir da página impressa detectada, prévia editável com seleção e área separada para blocos não reconhecidos (com atalho **Cadastrar manualmente**), e tratamento de duplicadas (**Pular**, **Substituir**, **Manter as duas**).
+- Entradas importadas criadas em **Truques** e **Magias — Nº círculo** (sem duplicar grupos existentes) com `refPages` preenchido e salvas apenas após confirmação explícita do usuário.
+- Adicionados `book-extract.cjs`, `book-layout.cjs`, `spell-parser.cjs` a `build.files` e `node_modules/pdfjs-dist/**` a `build.asarUnpack` no `package.json`.
+- Adicionados `tests/book-layout.test.js` (23 casos sintéticos) e `tests/spell-parser.test.js` (16 casos sintéticos), atualizado `tests/dom-ids-snapshot.json` e estendido `tests/packaging.test.js`.
+
+## 12. Vinculação de Livro (PDF) e páginas no Compêndio
+
+### 12.1 Processo principal e segurança (`main.js`, `preload.js`, `book-utils.cjs`)
+- Criado `book-utils.cjs` (CommonJS puro, sem DOM ou Electron) com `sanitizePage`, `sanitizeOffset`, `computePdfPage`, `buildPdfUrl` e `isPdfPath`.
+- Persistência local de máquina em `userData/app-settings.json` (`bookPdfPath` e `bookPageOffset`, padrão `0`): o caminho completo do PDF **nunca** sai do processo principal e **não** entra no JSON da ficha, em exportações/importações JSON nem no backup externo.
+- Novos canais IPC (`book:getInfo`, `book:choose`, `book:clear`, `book:setOffset`, `book:open`) expostos em `window.api` via `preload.js` (`getBookInfo`, `chooseBookPdf`, `clearBookPdf`, `setBookOffset`, `openBookPage`), mantendo `contextIsolation`, `sandbox` e CSP.
+- Abertura do PDF na página (`páginaImpressa + offset`, mínimo `1`) em uma única `BrowserWindow` reutilizável (sem `preload`, `sandbox: true`, `contextIsolation: true`, `nodeIntegration: false`) com `will-navigate` e `setWindowOpenHandler` bloqueando navegação externa e parâmetro `?t=timestamp` antes do `#page=N` ao reutilizar a janela aberta. Caso o visualizador embutido falhe, recorre a `shell.openPath` e retorna `mode: 'external'`.
+- Se o arquivo PDF vinculado for movido/renomeado/removido no disco, `book:getInfo` retorna `linked: false` com aviso e `book:open` devolve erro claro sem quebrar o app.
+
+### 12.2 Compêndio e persistência de páginas (`index.html`, `style.css`, `reference.js`, `persistence.js`, `migrations.js`, `state-utils.js`)
+- Painel recolhível **Livro (PDF)** no topo do Compêndio com nome do arquivo vinculado (ou `"Nenhum PDF vinculado"`), aviso quando ausente, botões **Escolher PDF…** e **Remover vínculo**, campo **Deslocamento de páginas** (`-999` a `999`) com ajuda e botão **Aplicar**.
+- Cada entrada do Compêndio (estática ou personalizada) exibe o selo `p. N` e o botão acessível **📖 Abrir no livro** quando houver página definida (desabilitado com `title` explicativo se nenhum PDF estiver vinculado), além do botão compacto **pág.** (`customPrompt`) para definir/limpar a página.
+- Campo opcional **Página no livro** no formulário **Adicionar à Referência**.
+- Busca (`#refSearch`) continua considerando apenas o conteúdo da entrada (nome/tags/meta/descrição), ignorando botões e selos; `@media print` oculta o painel do livro e os botões de página/abertura.
+- Novo campo `refPages` na ficha (usando as mesmas chaves estáveis de `refOrder`/`removedEntryKeys`), limpo ao remover entradas/seções e ignorando chaves desconhecidas ou inválidas.
+- `SCHEMA_VERSION` atualizado para `5` em `migrations.js` (migração v4 → v5 garantindo `refPages = {}`) e `normalizeRefPages` em `state-utils.js` descartando páginas inválidas (`0`, negativas, texto, decimais).
+
+### 12.3 Empacotamento, `.gitignore` e testes
+- Adicionado `*.pdf` ao `.gitignore` e `book-utils.cjs` ao `build.files` no `package.json`.
+- Adicionado `tests/book-utils.test.js`, atualizado `tests/dom-ids-snapshot.json`, ampliados `tests/migrations.test.js` e `tests/state-utils.test.js` para v5/`refPages`, e estendido `tests/packaging.test.js` para validar os `require('./x')` de `main.js` e `preload.js` e garantir ausência de PDFs em `build.files`.
+
+## 11. Ajustes visuais, módulos puros com testes extras e automação (v1.1.0)
+
+### 11.1 Ajustes visuais e limpeza de CSS
+- Removidos títulos `<h2>` duplicados dentro dos cards únicos cujo nome repetia o título do domínio (`Classes & Multiclasse`, `Atributos`, `Combate`, `Testes de Resistência`, `Perícias`, `Conjuração`, `Armas & Truques`, `Recursos de Classe & Descansos` e `Inventário`). Mantidos onde há múltiplos cards ou título próprio (`Principal`, `Defesas`, `Sobrevivência`, `Proficiências & Anotações`, `Compêndio`).
+- Contorno de foco em `.domain-title` alterado para `:focus-visible` (oculto em foco via clique do mouse, mantido para navegação por teclado e foco programático acessível).
+- Barra lateral responsiva (`@media (max-width: 900px)`): `#saveIndicator` exibe apenas um ponto colorido (`--warn` / `--ok` / `--danger`) mantendo o texto acessível via `text-indent`/visually-hidden e `title` atualizado; `#darkModeToggle` e `#saveDataBtn` exibem apenas seus ícones (`🌙`/`☀️` e `💾`) com `aria-label` e `title`.
+- Rodapé `<footer>` movido para dentro do domínio Principal (`data-domain="home"`) e ocultado em `@media print` para não aparecer no meio do PDF.
+- Removida regra CSS morta `.entry .higher` (mantida `.condition-chip`, pois continua em uso por `#heroicInspiration` e `#concentrationActive`).
+
+### 11.2 Extração de módulos puros e ampliação da suíte de testes
+- Criado `state-utils.js` (extraído de `persistence.js`): `slugForFilename`, `debounce` com timers injetáveis e `normalizeState` (rejeita `null`, arrays e primitivos; migra fichas antigas e preenche defaults sem sobrescrever).
+- Criado `ref-utils.js` (extraído de `reference.js`): `slugify`, `normalizeSearchText`, `matchesSearchQuery`, `buildStaticEntryKey`, `filterActiveIds`, `applyOrderAndRemovals` e `filterEntriesOutsideGroup`.
+- Adicionados `tests/state-utils.test.js`, `tests/ref-utils.test.js` e `tests/packaging.test.js` (validando recursivamente todos os imports do renderer contra `build.files` no `package.json`).
+
+### 11.3 Git e CI
+- Criado `.gitattributes` padronizando fim de linha LF (`* text=auto eol=lf`) e arquivos binários (`.ico`, `.png`, `.jpg`).
+- Criado workflow `.github/workflows/test.yml` executando `npm ci --ignore-scripts` e `npm test` em Node `20.19` e `22` no GitHub Actions.
+
 ## 10. Redesign visual, navegação por domínios e paleta branco/azul
 
 ### 10.1 Navegação por domínios e layout esquerda → direita (`domains.js`)

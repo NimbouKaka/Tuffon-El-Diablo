@@ -28,7 +28,13 @@ const DARK_MODE_KEY = 'ficha-dark-mode';
 
 function applyDarkMode(on) {
   document.body.classList.toggle('dark', on);
-  if (darkModeToggle) darkModeToggle.textContent = on ? '☀️ Modo Claro' : '🌙 Modo Escuro';
+  if (darkModeToggle) {
+    const label = on ? '☀️ Modo Claro' : '🌙 Modo Escuro';
+    const accessibleName = on ? 'Modo Claro' : 'Modo Escuro';
+    darkModeToggle.textContent = label;
+    darkModeToggle.setAttribute('aria-label', accessibleName);
+    darkModeToggle.title = accessibleName;
+  }
 }
 
 if (darkModeToggle) {

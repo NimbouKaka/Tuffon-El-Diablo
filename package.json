@@ -1,6 +1,6 @@
 {
   "name": "Tuffon-El-Diablo",
-  "version": "1.1.0",
+  "version": "1.2.0",
   "description": "Ficha D&D",
   "main": "main.js",
   "scripts": {
@@ -14,14 +14,15 @@
   "author": "Yagom",
   "license": "MIT",
   "engines": {
-    "node": ">=20.19.0"
+    "node": ">=22.13.0"
   },
   "devDependencies": {
     "electron": "^43.0.0",
     "electron-builder": "^26.0.12"
   },
   "dependencies": {
-    "electron-updater": "^6.8.9"
+    "electron-updater": "^6.8.9",
+    "pdfjs-dist": "^6.5.438"
   },
   "build": {
     "appId": "com.yagom.tuffoneldiablo",
@@ -33,6 +34,10 @@
     "files": [
       "main.js",
       "preload.js",
+      "book-utils.cjs",
+      "book-extract.cjs",
+      "book-layout.cjs",
+      "spell-parser.cjs",
       "app.js",
       "calc.js",
       "ui.js",
@@ -44,6 +49,8 @@
       "rules-engine.js",
       "migrations.js",
       "ref-order.js",
+      "ref-utils.js",
+      "state-utils.js",
       "domains.js",
       "index.html",
       "style.css",
@@ -52,6 +59,9 @@
       "!node_modules/**/{test,tests,__tests__,example,examples,.bin}/**",
       "!**/*.{md,ts,map}",
       "!**/{.github,.vscode,docs}/**"
+    ],
+    "asarUnpack": [
+      "node_modules/pdfjs-dist/**"
     ],
     "win": {
       "target": "nsis",
